@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>$(TestTargetFrameworks)</TargetFrameworks>
+    <RootNamespace>TeaSuite.MapReduce</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AutoFixture.Xunit3" Version="4.*" />
+    <PackageReference Include="AutoFixture.AutoMoq" Version="4.*" />
+    <PackageReference Include="coverlet.MTP" Version="$(CoverletVersionWildcard)" />
+    <PackageReference Include="Moq" Version="$(MoqVersionWildcard)" />
+    <PackageReference Include="xunit.v3" Version="$(XunitVersionWildcard)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TeaSuite.MapReduce\TeaSuite.MapReduce.csproj" />
+  </ItemGroup>
+
+</Project>

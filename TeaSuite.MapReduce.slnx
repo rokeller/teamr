@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/TeaSuite.MapReduce/TeaSuite.MapReduce.csproj" />
+  <Project Path="test/TeaSuite.MapReduce.UnitTests/TeaSuite.MapReduce.UnitTests.csproj" />
+</Solution>
