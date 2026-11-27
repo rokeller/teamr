@@ -25,27 +25,27 @@ spill-to-disk are not provided.
 ## Example
 
 ```csharp
-var inputFormatter = new JsonLinesFormatter<string>();
-var outputFormatter = new JsonLinesFormatter<MapOutput<string, int>>();
-
-await MapReduceRunner.RunAsync(
-    inputStore,
-    inputFormatter,
-    outputStore,
-    outputFormatter,
-    map: line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+// Word count example
+var job = new MapReduceJob<string, string, int, int>
+{
+    InputFormatter = new JsonLinesFormatter<string>(),
+    OutputFormatter = new JsonLinesFormatter<MapOutput<string, int>>(),
+    Map = line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Select(word => new MapOutput<string, int>(word, 1)),
-    reduce: (word, counts) => new[]
+    Reduce = (word, counts) => new[]
     {
         new MapOutput<string, int>(word, counts.Sum())
     },
-    segmentId: workerId,
-    partitionCount: 8,
-    partitioner: key => key.Aggregate(
+    SegmentId = workerId,
+    PartitionCount = 8,
+    Partitioner = key => key.Aggregate(
         17,
         (hash, character) => unchecked(hash * 31 + character)),
-    keyEqualityComparer: StringComparer.Ordinal,
-    keyOrderComparer: StringComparer.Ordinal);
+    KeyEqualityComparer = StringComparer.Ordinal,
+    KeyOrderComparer = StringComparer.Ordinal
+};
+
+await MapReduceRunner.RunAsync(inputStore, outputStore, job);
 ```
 
 `JsonLinesFormatter<T>` is a simple built-in formatter. Implement

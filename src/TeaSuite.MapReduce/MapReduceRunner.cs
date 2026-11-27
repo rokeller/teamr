@@ -15,47 +15,28 @@ public static class MapReduceRunner
     /// Runs a MapReduce job over the input streams and writes reduced records
     /// to output partitions.
     /// </summary>
-    /// <typeparam name="TInput">The type of records read from the input store.</typeparam>
-    /// <typeparam name="TKey">The key type used to group mapped values; keys cannot be null.</typeparam>
-    /// <typeparam name="TValue">The type of values emitted by the map function.</typeparam>
-    /// <typeparam name="TOutput">The type of values emitted by the reduce function.</typeparam>
+    /// <typeparam name="TInput">
+    /// The type of records read from the input store.
+    /// </typeparam>
+    /// <typeparam name="TKey">
+    /// The key type used to group mapped values; keys cannot be null.
+    /// </typeparam>
+    /// <typeparam name="TValue">
+    /// The type of values emitted by the map function.
+    /// </typeparam>
+    /// <typeparam name="TOutput">
+    /// The type of values emitted by the reduce function.
+    /// </typeparam>
     /// <param name="inputStore">
     /// The source of input streams. Streams returned by it are disposed by this
     /// method.
     /// </param>
-    /// <param name="inputFormatter">
-    /// The formatter used to read input records.</param>
     /// <param name="outputStore">
     /// The destination for partition and segment streams. Returned streams are
     /// disposed by this method.
     /// </param>
-    /// <param name="outputFormatter">
-    /// The formatter used to write reduced records.
-    /// </param>
-    /// <param name="map">
-    /// Maps each input record to zero or more key/value pairs.
-    /// </param>
-    /// <param name="reduce">
-    /// Reduces the values associated with a key to zero or more output key/value
-    /// pairs.
-    /// </param>
-    /// <param name="segmentId">
-    /// The identifier shared by all output streams opened for this run.
-    /// </param>
-    /// <param name="partitionCount">
-    /// The number of output partitions; must be greater than zero.
-    /// </param>
-    /// <param name="partitioner">
-    /// An optional hash function used to assign reduced output keys to
-    /// partitions. Provide a stable implementation when partition assignments
-    /// must match across processes.
-    /// </param>
-    /// <param name="keyEqualityComparer">
-    /// The comparer used to group mapped keys and, by default, hash reduced
-    /// output keys.
-    /// </param>
-    /// <param name="keyOrderComparer">
-    /// The comparer used to order grouped keys before reducing them.
+    /// <param name="job">
+    /// The formatters, transformations, and output settings for this run.
     /// </param>
     /// <param name="cancellationToken">
     /// A token used to cancel processing and I/O.
@@ -64,13 +45,16 @@ public static class MapReduceRunner
     /// A task representing the complete MapReduce run.
     /// </returns>
     /// <exception cref="ArgumentNullException">
-    /// A required store, formatter, map function, or reduce function is null.
+    /// A required store or the job definition is null.
     /// </exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="segmentId"/> is null, empty, or whitespace.
+    /// The job's segment identifier is null, empty, or whitespace.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">
+    /// A required formatter or transformation in <paramref name="job"/> is null.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="partitionCount"/> is not positive.
+    /// The job's partition count is not positive.
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// The operation is canceled.
@@ -82,31 +66,24 @@ public static class MapReduceRunner
     /// </remarks>
     public static async Task RunAsync<TInput, TKey, TValue, TOutput>(
         IInputStore inputStore,
-        IRecordFormatter<TInput> inputFormatter,
         IOutputStore outputStore,
-        IRecordFormatter<MapOutput<TKey, TOutput>> outputFormatter,
-        Func<TInput, IEnumerable<MapOutput<TKey, TValue>>> map,
-        Func<TKey, IReadOnlyList<TValue>, IEnumerable<MapOutput<TKey, TOutput>>> reduce,
-        string segmentId,
-        int partitionCount = 1,
-        Func<TKey, int>? partitioner = null,
-        IEqualityComparer<TKey>? keyEqualityComparer = null,
-        IComparer<TKey>? keyOrderComparer = null,
+        MapReduceJob<TInput, TKey, TValue, TOutput> job,
         CancellationToken cancellationToken = default)
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(inputStore);
-        ArgumentNullException.ThrowIfNull(inputFormatter);
         ArgumentNullException.ThrowIfNull(outputStore);
-        ArgumentNullException.ThrowIfNull(outputFormatter);
-        ArgumentNullException.ThrowIfNull(map);
-        ArgumentNullException.ThrowIfNull(reduce);
-        ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(partitionCount);
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(job.InputFormatter);
+        ArgumentNullException.ThrowIfNull(job.OutputFormatter);
+        ArgumentNullException.ThrowIfNull(job.Map);
+        ArgumentNullException.ThrowIfNull(job.Reduce);
+        ArgumentException.ThrowIfNullOrWhiteSpace(job.SegmentId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(job.PartitionCount);
         cancellationToken.ThrowIfCancellationRequested();
 
         Dictionary<TKey, List<TValue>> groups = new(
-            keyEqualityComparer ?? EqualityComparer<TKey>.Default);
+            job.KeyEqualityComparer ?? EqualityComparer<TKey>.Default);
 
         // Read every input stream, map its records, and retain values grouped
         // by key for reduction.
@@ -116,12 +93,12 @@ public static class MapReduceRunner
         {
             await using (source.ConfigureAwait(false))
             {
-                await foreach (TInput input in inputFormatter.ReadAsync(source, cancellationToken)
+                await foreach (TInput input in job.InputFormatter.ReadAsync(source, cancellationToken)
                                    .WithCancellation(cancellationToken)
                                    .ConfigureAwait(false))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    foreach (MapOutput<TKey, TValue> item in map(input))
+                    foreach (MapOutput<TKey, TValue> item in job.Map(input))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         if (!groups.TryGetValue(item.Key, out List<TValue>? values))
@@ -139,18 +116,18 @@ public static class MapReduceRunner
         // Reduce keys in a deterministic order, independent of input stream
         // enumeration order.
         List<TKey> sortedKeys = groups.Keys.ToList();
-        sortedKeys.Sort(keyOrderComparer ?? Comparer<TKey>.Default);
+        sortedKeys.Sort(job.KeyOrderComparer ?? Comparer<TKey>.Default);
 
-        Stream[] outputStreams = new Stream[partitionCount];
+        Stream[] outputStreams = new Stream[job.PartitionCount];
         try
         {
             // Open all partitions up front so store failures occur before any
             // reduce output is written.
-            for (int partition = 0; partition < partitionCount; partition++)
+            for (int partition = 0; partition < job.PartitionCount; partition++)
             {
                 string partitionId = $"part-{partition.ToString("D5", CultureInfo.InvariantCulture)}";
                 outputStreams[partition] = await outputStore
-                    .OpenWriteAsync(partitionId, segmentId, cancellationToken)
+                    .OpenWriteAsync(partitionId, job.SegmentId, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -159,13 +136,13 @@ public static class MapReduceRunner
             foreach (TKey key in sortedKeys)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                foreach (MapOutput<TKey, TOutput> item in reduce(key, groups[key]))
+                foreach (MapOutput<TKey, TOutput> item in job.Reduce(key, groups[key]))
                 {
-                    int hash = partitioner?.Invoke(item.Key)
-                               ?? (keyEqualityComparer ?? EqualityComparer<TKey>.Default)
+                    int hash = job.Partitioner?.Invoke(item.Key)
+                               ?? (job.KeyEqualityComparer ?? EqualityComparer<TKey>.Default)
                                    .GetHashCode(item.Key);
-                    int partition = (int)((uint)hash % (uint)partitionCount);
-                    await outputFormatter.WriteAsync(
+                    int partition = (int)((uint)hash % (uint)job.PartitionCount);
+                    await job.OutputFormatter.WriteAsync(
                             outputStreams[partition],
                             item,
                             cancellationToken)

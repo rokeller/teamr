@@ -10,19 +10,21 @@ public sealed class MapReduceRunnerTests
     {
         MemoryInputStore inputStore = new("pear apple pear", "apple plum");
         MemoryOutputStore outputStore = new();
-        JsonLinesFormatter<string> inputFormatter = new();
         JsonLinesFormatter<MapOutput<string, int>> outputFormatter = new();
 
         await MapReduceRunner.RunAsync(
             inputStore,
-            inputFormatter,
             outputStore,
-            outputFormatter,
-            map: text => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Select(word => new MapOutput<string, int>(word, 1)),
-            reduce: (word, counts) => [new MapOutput<string, int>(word, counts.Sum())],
-            segmentId: "worker-1",
-            cancellationToken: TestContext.Current.CancellationToken);
+            new MapReduceJob<string, string, int, int>
+            {
+                InputFormatter = new JsonLinesFormatter<string>(),
+                OutputFormatter = outputFormatter,
+                Map = text => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(word => new MapOutput<string, int>(word, 1)),
+                Reduce = (word, counts) => [new MapOutput<string, int>(word, counts.Sum())],
+                SegmentId = "worker-1"
+            },
+            TestContext.Current.CancellationToken);
 
         List<MapOutput<string, int>> results = await outputStore.ReadAllAsync(outputFormatter);
         Assert.Equal(
@@ -40,20 +42,23 @@ public sealed class MapReduceRunnerTests
         MemoryOutputStore outputStore = new();
         JsonLinesFormatter<MapOutput<string, int>> formatter = new();
 
-        foreach ((string? worker, string? item) in new[] {
+        foreach ((string worker, string item) in new[] {
             ("worker-a", "one"),
             ("worker-b", "two"),
             })
         {
             await MapReduceRunner.RunAsync(
                 new MemoryInputStore(item),
-                new JsonLinesFormatter<string>(),
                 outputStore,
-                formatter,
-                map: value => new[] { new MapOutput<string, int>(value, 1) },
-                reduce: (key, values) => new[] { new MapOutput<string, int>(key, values.Sum()) },
-                segmentId: worker,
-                cancellationToken: TestContext.Current.CancellationToken);
+                new MapReduceJob<string, string, int, int>
+                {
+                    InputFormatter = new JsonLinesFormatter<string>(),
+                    OutputFormatter = formatter,
+                    Map = value => [new MapOutput<string, int>(value, 1)],
+                    Reduce = (key, values) => [new MapOutput<string, int>(key, values.Sum())],
+                    SegmentId = worker
+                },
+                TestContext.Current.CancellationToken);
         }
 
         Assert.Equal(2, outputStore.SegmentCount);
@@ -65,14 +70,17 @@ public sealed class MapReduceRunnerTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             MapReduceRunner.RunAsync(
                 new MemoryInputStore("unused"),
-                new JsonLinesFormatter<string>(),
                 new MemoryOutputStore(),
-                new JsonLinesFormatter<MapOutput<string, int>>(),
-                map: value => new[] { new MapOutput<string, int>(value, 1) },
-                reduce: (key, values) => new[] { new MapOutput<string, int>(key, values.Sum()) },
-                segmentId: "worker",
-                partitionCount: 0,
-                cancellationToken: TestContext.Current.CancellationToken));
+                new MapReduceJob<string, string, int, int>
+                {
+                    InputFormatter = new JsonLinesFormatter<string>(),
+                    OutputFormatter = new JsonLinesFormatter<MapOutput<string, int>>(),
+                    Map = value => [new MapOutput<string, int>(value, 1)],
+                    Reduce = (key, values) => [new MapOutput<string, int>(key, values.Sum())],
+                    SegmentId = "worker",
+                    PartitionCount = 0
+                },
+                TestContext.Current.CancellationToken));
     }
 
     private sealed class MemoryInputStore(params string[] records) : IInputStore
