@@ -38,9 +38,7 @@ var job = new MapReduceJob<string, string, int, int>
     },
     SegmentId = workerId,
     PartitionCount = 8,
-    Partitioner = key => key.Aggregate(
-        17,
-        (hash, character) => unchecked(hash * 31 + character)),
+    Partitioner = Partitioners.String,
     KeyEqualityComparer = StringComparer.Ordinal,
     KeyOrderComparer = StringComparer.Ordinal
 };
