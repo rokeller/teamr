@@ -1,0 +1,69 @@
+name: PR
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+env:
+  DOTNET_VERSIONS: |
+    10.0.x
+    11.0.x
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSIONS }}
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore dependencies
+        run: |
+          dotnet restore TeaSuite.MapReduce.slnx
+
+      - name: Build
+        run: |
+          dotnet build TeaSuite.MapReduce.slnx --no-restore
+
+      - name: Test
+        run: |
+          dotnet test TeaSuite.MapReduce.slnx \
+            --no-build \
+            --coverlet \
+            --results-directory .testResults/temp
+
+      - name: Install report generator
+        run: |
+          dotnet tool install --global dotnet-reportgenerator-globaltool
+
+      - name: Generate report
+        run: |
+          reportgenerator \
+            -reports:'.testResults/temp/coverage.cobertura*.xml' \
+            -targetdir:coverage \
+            -reporttypes:'Html_Dark;MarkdownSummaryGithub'
+
+      - name: Add Coverage PR Comment
+        uses: marocchino/sticky-pull-request-comment@v3
+        with:
+          recreate: true
+          path: coverage/SummaryGithub.md
+
+      - name: Write to Job Summary
+        run: cat coverage/SummaryGithub.md >> $GITHUB_STEP_SUMMARY
