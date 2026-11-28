@@ -113,7 +113,7 @@ public sealed class CsvLinesFormatter<T> : IRecordFormatter<T>
                 row.Append(',');
             }
 
-            AppendEscapedField(row, field ?? string.Empty);
+            AppendEscapedField(row, field ?? String.Empty);
             firstField = false;
         }
 

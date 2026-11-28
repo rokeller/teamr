@@ -46,7 +46,23 @@ var job = new MapReduceJob<string, string, int, int>
 await MapReduceRunner.RunAsync(inputStore, outputStore, job);
 ```
 
-`JsonLinesFormatter<T>` is a simple built-in formatter. Implement
+`JsonLinesFormatter<T>` and `CsvLinesFormatter<T>` are built-in formatters.
+The CSV formatter takes functions to map between a record and its fields, since
+CSV does not define a standard mapping between columns and .NET members. Set
+`hasHeaderRecord: true` to skip the first CSV record when reading; headers are
+not written. For example:
+
+```csharp
+var csvFormatter = new CsvLinesFormatter<MapOutput<string, int>>(
+    null, // Or store mapping of column index to column name for lookup.
+    fields => new MapOutput<string, int>(
+        fields[0],
+        int.Parse(fields[1], CultureInfo.InvariantCulture)),
+    record => [record.Key, record.Value.ToString(CultureInfo.InvariantCulture)],
+    hasHeaderRecord: true);
+```
+
+Implement
 `IRecordFormatter<T>` for other formats (including formats with custom framing),
 and implement the store interfaces for files, databases, object storage, or
 in-memory data. If output partitions must line up across separate processes,
