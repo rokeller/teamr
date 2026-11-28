@@ -37,6 +37,118 @@ public sealed class MapReduceRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_SpillsAndMergesRunsAndDeletesTemporaryFiles()
+    {
+        string shuffleDirectory = Path.Combine(
+            Path.GetTempPath(),
+            $"TeaSuite.MapReduce.Tests-{Guid.NewGuid():N}");
+        MemoryOutputStore outputStore = new();
+        JsonLinesFormatter<MapOutput<string, int>> outputFormatter = new();
+
+        try
+        {
+            await MapReduceRunner.RunAsync(
+                new MemoryInputStore("pear apple pear", "apple plum"),
+                outputStore,
+                new MapReduceJob<string, string, int, int>
+                {
+                    InputFormatter = new JsonLinesFormatter<string>(),
+                    OutputFormatter = outputFormatter,
+                    Map = text => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(word => new MapOutput<string, int>(word, 1)),
+                    Reduce = (word, counts) => [new MapOutput<string, int>(word, counts.Sum())],
+                    SegmentId = "spill-worker",
+                    MaxInMemoryMapOutputs = 2,
+                    MaxOpenShuffleRuns = 2,
+                    ShuffleStore = new FileShuffleStore(new DirectoryInfo(shuffleDirectory)),
+                    ShuffleFormatter = new JsonLinesFormatter<MapOutput<string, int>>()
+                },
+                TestContext.Current.CancellationToken);
+
+            List<MapOutput<string, int>> results = await outputStore.ReadAllAsync(outputFormatter);
+            Assert.Equal(
+                [
+                    new MapOutput<string, int>("apple", 2),
+                    new MapOutput<string, int>("pear", 2),
+                    new MapOutput<string, int>("plum", 1)
+                ],
+                results);
+            Assert.Empty(Directory.GetFiles(shuffleDirectory));
+        }
+        finally
+        {
+            if (Directory.Exists(shuffleDirectory))
+            {
+                Directory.Delete(shuffleDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_RejectsIncompleteSpillConfiguration()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            MapReduceRunner.RunAsync(
+                new MemoryInputStore("unused"),
+                new MemoryOutputStore(),
+                new MapReduceJob<string, string, int, int>
+                {
+                    InputFormatter = new JsonLinesFormatter<string>(),
+                    OutputFormatter = new JsonLinesFormatter<MapOutput<string, int>>(),
+                    Map = value => [new MapOutput<string, int>(value, 1)],
+                    Reduce = (key, values) => [new MapOutput<string, int>(key, values.Sum())],
+                    SegmentId = "worker",
+                    MaxInMemoryMapOutputs = 2
+                },
+                TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RunAsync_DeletesSpillFilesWhenMappingFails()
+    {
+        string shuffleDirectory = Path.Combine(
+            Path.GetTempPath(),
+            $"TeaSuite.MapReduce.Tests-{Guid.NewGuid():N}");
+
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                MapReduceRunner.RunAsync(
+                    new MemoryInputStore("first", "second", "failure"),
+                    new MemoryOutputStore(),
+                    new MapReduceJob<string, string, int, int>
+                    {
+                        InputFormatter = new JsonLinesFormatter<string>(),
+                        OutputFormatter = new JsonLinesFormatter<MapOutput<string, int>>(),
+                        Map = value =>
+                        {
+                            if (value == "failure")
+                            {
+                                throw new InvalidOperationException("Map failed.");
+                            }
+
+                            return [new MapOutput<string, int>(value, 1)];
+                        },
+                        Reduce = (key, values) => [new MapOutput<string, int>(key, values.Sum())],
+                        SegmentId = "failed-worker",
+                        MaxInMemoryMapOutputs = 1,
+                        ShuffleStore = new FileShuffleStore(new DirectoryInfo(shuffleDirectory)),
+                        ShuffleFormatter = new JsonLinesFormatter<MapOutput<string, int>>()
+                    },
+                    TestContext.Current.CancellationToken));
+
+            Assert.Empty(Directory.GetFiles(shuffleDirectory));
+        }
+        finally
+        {
+            if (Directory.Exists(shuffleDirectory))
+            {
+                Directory.Delete(shuffleDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_WritesIndependentSegmentsForSeparateWorkers()
     {
         MemoryOutputStore outputStore = new();

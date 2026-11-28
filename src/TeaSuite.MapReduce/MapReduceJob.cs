@@ -77,4 +77,36 @@ public sealed class MapReduceJob<TInput, TKey, TValue, TOutput>
     /// reducing them.
     /// </summary>
     public IComparer<TKey>? KeyOrderComparer { get; init; }
+
+    /// <summary>
+    /// Gets or initializes the maximum number of mapped records to buffer
+    /// before writing a sorted shuffle run.
+    /// </summary>
+    /// <remarks>
+    /// Set this together with <see cref="ShuffleStore"/> and
+    /// <see cref="ShuffleFormatter"/> to enable spilling. This limits buffered
+    /// record count, not the byte size of records or a single reduce group.
+    /// </remarks>
+    public int? MaxInMemoryMapOutputs { get; init; }
+
+    /// <summary>
+    /// Gets or initializes the storage used for spilled shuffle runs.
+    /// </summary>
+    public IShuffleStore? ShuffleStore { get; init; }
+
+    /// <summary>
+    /// Gets or initializes the formatter used to serialize mapped records in
+    /// spilled shuffle runs.
+    /// </summary>
+    public IRecordFormatter<MapOutput<TKey, TValue>>? ShuffleFormatter { get; init; }
+
+    /// <summary>
+    /// Gets or initializes the maximum number of shuffle runs opened together
+    /// during merging.
+    /// </summary>
+    /// <remarks>
+    /// When omitted, at most 32 runs are opened at once. Values must be at least
+    /// two so multi-pass compaction can make progress.
+    /// </remarks>
+    public int MaxOpenShuffleRuns { get; init; } = 32;
 }
