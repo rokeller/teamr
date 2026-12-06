@@ -6,4 +6,10 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <Title>TeaSuite Map/Reduce library</Title>
+    <PackageDescription>TeaSuite Embedded / In-Process Map/Reduce library</PackageDescription>
+    <PackageTags>mapreduce;map;reduce;embedded;in-process</PackageTags>
+  </PropertyGroup>
+
 </Project>
