@@ -60,7 +60,7 @@ jobs:
             -reporttypes:'Html_Dark;MarkdownSummaryGithub'
 
       - name: Add Coverage PR Comment
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           recreate: true
           path: coverage/SummaryGithub.md
